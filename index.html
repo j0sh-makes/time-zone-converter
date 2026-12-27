@@ -1,0 +1,471 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Time zone converter</title>
+<meta name="claude:search" content="A time and date converter for time zones that works like a currency converter. Set a time and date in any city and every other city updates at once, or slide through the day under the top city, with day changes and daylight saving handled. Cities can be swapped to the top, reordered and removed. Each card shows a sky for the hour there: a sun by day, a moon and stars at night. Also: world clock, meeting time planner.">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="icon" type="image/png" href="icon/icon-180.png">
+<link rel="apple-touch-icon" href="icon/icon-180.png">
+<meta name="apple-mobile-web-app-title" content="Time converter">
+<link rel="manifest" href="manifest.webmanifest">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#fff,#0b0c10);--ink:light-dark(#14151a,#f4f4f6);--dim:light-dark(#5d606b,#a3a6b1);--soft:light-dark(#f0f1f4,#1d1f27)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.4 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;overflow-x:clip}
+main{max-width:560px;margin:auto;padding:20px 16px 48px}
+button,input{font:inherit;color:inherit}
+button{border:0;background:none;cursor:pointer;min-height:44px}
+:focus-visible{outline:3px solid #2f6bff;outline-offset:2px}
+header{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:14px}
+h1{font-size:26px;line-height:1.1;margin:0;letter-spacing:-.02em}
+.pill{background:var(--soft);border-radius:22px;padding:0 18px;font-weight:600}
+.heads{display:flex;gap:8px;flex:none}
+.pill:disabled{opacity:.5;cursor:default}
+
+/* one card per city, with a sky for the hour there */
+.card{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:0 8px;border-radius:22px;padding:22px 16px 12px;margin-bottom:10px;position:relative;isolation:isolate;overflow:hidden;background:#18204a;--t:#fff;color:var(--t);color-scheme:dark}
+.sky{position:absolute;inset:0;z-index:-1;background:linear-gradient(var(--a),var(--b))}
+/* stars stay above the text: beside a number they look like decimal points */
+.sky::before{content:"";position:absolute;inset:0 0 auto;height:25px;opacity:var(--stars);background:radial-gradient(circle at 23px 7px,#fff 1px,#fff0 1.6px) 0 0/83px 25px,radial-gradient(circle at 41px 17px,#fffc .8px,#fff0 1.4px) 0 0/61px 25px,radial-gradient(circle at 70px 12px,#fffc .9px,#fff0 1.5px) 0 0/109px 25px,radial-gradient(circle at 9px 21px,#fff9 .7px,#fff0 1.2px) 0 0/47px 25px}
+.sky b{position:absolute;width:18px;height:18px;margin:-9px;border-radius:50%}
+.sun{background:#ffd75e;box-shadow:0 0 14px 3px #ffd75e66}
+.moon{box-shadow:inset 6px -2px 0 #f6f0d8;transform:rotate(-20deg)}
+#home .card{padding-block:26px 18px;margin-bottom:0}
+#home{border-bottom:1px solid color-mix(in srgb,var(--ink) 16%,transparent);padding-bottom:14px;margin-bottom:14px}
+.city{display:flex;align-items:center;gap:6px;max-width:100%;padding:0;text-align:left;font-size:19px;font-weight:600;line-height:1.15}
+.city svg{flex:none}
+.icon{display:grid;place-items:center;width:44px;height:44px;padding:0;border-radius:50%;background:color-mix(in srgb,var(--t) 12%,transparent)}
+.icon:disabled{opacity:.3;cursor:default}
+.icon svg,.city svg{pointer-events:none}
+#rows .card{grid-template-columns:44px minmax(0,1fr) auto;gap:0 10px;padding-left:12px}
+.tools{display:none;gap:6px}
+.editing .tools{display:flex}
+.editing #rows .when,.editing .swap{display:none}
+.editing #rows .card{grid-template-columns:minmax(0,1fr) auto;padding-left:16px}
+#rows .city{font-size:17px}#rows .time{font-size:27px}
+/* the slider: 00:00 to 11:30 on the first row, 12:00 to 23:30 on the second */
+.slide{grid-column:1/-1;position:relative;margin:12px -8px 0;padding:0 8px;border-radius:12px;background:linear-gradient(#0003 50%,#0005 50%);cursor:pointer;touch-action:none;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none;font-size:13px;font-weight:500;font-variant-numeric:tabular-nums}
+.slide div{display:grid;grid-template-columns:repeat(24,minmax(0,1fr));height:34px;align-items:center}
+.slide span{display:flex;justify-content:center;pointer-events:none}
+.slide b{position:absolute;width:28px;height:40px;margin:-20px -14px;border-radius:14px;background:#fff;color:#14151a;display:grid;place-items:center;box-shadow:0 2px 6px #0006;pointer-events:none}
+/* touch-action stops the page scrolling while a finger is on the handle */
+.grip{cursor:grab;touch-action:none;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none}
+.grip:active{cursor:grabbing}
+#undo{display:block;margin:8px auto 0}
+#undo[hidden]{display:none}
+.sub{font-size:14px;margin:0}
+.when{display:flex;flex-direction:column;align-items:flex-end}
+.when input{appearance:none;-webkit-appearance:none;border:0;background:none;padding:0;margin:0;text-align:right;border-radius:8px;min-height:44px;font-variant-numeric:tabular-nums}
+.when input::-webkit-date-and-time-value{text-align:right;margin:0}
+.when input::-webkit-calendar-picker-indicator{margin-left:4px;opacity:.55;cursor:pointer}
+.time{font-size:32px;font-weight:500;letter-spacing:-.02em;line-height:1.1}
+.time::-webkit-calendar-picker-indicator{width:16px;height:16px}
+.date{font-size:16px;min-height:44px}
+.note{grid-column:1/-1;font-size:14px;margin:6px 0 0}
+.note:empty{display:none}
+.acts{display:flex;flex-wrap:wrap;gap:10px;margin-top:16px}
+.acts .pill{flex:1 1 150px}
+#msg{min-height:24px;margin:12px 0 0;color:var(--dim);font-size:14px;text-align:center;white-space:pre-line}
+
+dialog{border:0;padding:0;background:var(--bg);color:var(--ink);width:min(520px,100vw);max-width:none;height:min(640px,88dvh);max-height:none;border-radius:22px}
+dialog::backdrop{background:#0009}
+.box{display:flex;flex-direction:column;height:100%;padding:14px 16px}
+.top{display:flex;justify-content:space-between;align-items:center}
+h2{font-size:19px;margin:0}
+#find{width:100%;min-height:46px;border:0;border-radius:14px;background:var(--soft);padding:0 14px;margin:8px 0;flex:none}
+#list{overflow-y:auto;flex:1}
+#list button{display:flex;justify-content:space-between;align-items:center;gap:12px;width:100%;min-height:50px;padding:4px 6px;text-align:left;border-bottom:1px solid var(--soft)}
+#list small{color:var(--dim);font-size:14px;text-align:right}
+#drop{color:light-dark(#b3201a,#ff8f86);font-weight:600;flex:none}
+@media(max-width:380px){h1{font-size:21px}.pill{padding-inline:14px}.card{padding-inline:12px}#rows .card{gap:0 8px;padding-inline:10px}#rows .city{font-size:16px;gap:4px}#rows .time{font-size:24px}}
+</style>
+</head>
+<body>
+<main>
+  <header><h1>Time converter</h1><div class="heads"><button class="pill" id="now">Now</button><button class="pill" id="edit" aria-pressed="false">Edit</button></div></header>
+  <section id="home" aria-label="Converting from"></section>
+  <section id="rows" aria-label="Other cities"></section>
+  <div class="acts"><button class="pill" id="add">Add a city</button><button class="pill" id="copy">Copy times</button></div>
+  <p id="msg" role="status"></p>
+  <button class="pill" id="undo" hidden>Undo</button>
+</main>
+<dialog id="pick" aria-labelledby="ptitle"><div class="box">
+  <div class="top"><h2 id="ptitle">Choose a city</h2><button id="close">Cancel</button></div>
+  <input id="find" type="search" placeholder="City or country" aria-label="City or country" autocomplete="off">
+  <div id="list"></div>
+  <button id="drop">Remove this city</button>
+</div></dialog>
+<script>
+{
+// ---------- 1. Cities: "City|Country|Time zone" ----------
+const CITIES = `Abu Dhabi|United Arab Emirates|Asia/Dubai
+Dubai|United Arab Emirates|Asia/Dubai
+Amsterdam|Netherlands|Europe/Amsterdam
+Honolulu|United States, Hawaii|Pacific/Honolulu
+New York|United States|America/New_York
+Washington, D.C.|United States|America/New_York
+Boston|United States|America/New_York
+Miami|United States|America/New_York
+Atlanta|United States|America/New_York
+Chicago|United States|America/Chicago
+Houston|United States, Texas|America/Chicago
+Dallas|United States, Texas|America/Chicago
+Denver|United States|America/Denver
+Phoenix|United States, Arizona|America/Phoenix
+Los Angeles|United States, California|America/Los_Angeles
+San Francisco|United States, California|America/Los_Angeles
+Seattle|United States|America/Los_Angeles
+Las Vegas|United States|America/Los_Angeles
+Anchorage|United States, Alaska|America/Anchorage
+Toronto|Canada|America/Toronto
+Montreal|Canada|America/Toronto
+Vancouver|Canada|America/Vancouver
+Calgary|Canada|America/Edmonton
+Halifax|Canada|America/Halifax
+St. John's|Canada|America/St_Johns
+Mexico City|Mexico|America/Mexico_City
+Bogota|Colombia|America/Bogota
+Lima|Peru|America/Lima
+Santiago|Chile|America/Santiago
+Buenos Aires|Argentina|America/Argentina/Buenos_Aires
+Sao Paulo|Brazil|America/Sao_Paulo
+Rio de Janeiro|Brazil|America/Sao_Paulo
+London|United Kingdom, England|Europe/London
+Edinburgh|United Kingdom, Scotland|Europe/London
+Dublin|Ireland|Europe/Dublin
+Lisbon|Portugal|Europe/Lisbon
+Reykjavik|Iceland|Atlantic/Reykjavik
+Paris|France|Europe/Paris
+Brussels|Belgium|Europe/Brussels
+Berlin|Germany|Europe/Berlin
+Munich|Germany|Europe/Berlin
+Frankfurt|Germany|Europe/Berlin
+Geneva|Switzerland|Europe/Zurich
+Zurich|Switzerland|Europe/Zurich
+Madrid|Spain|Europe/Madrid
+Barcelona|Spain|Europe/Madrid
+Rome|Italy|Europe/Rome
+Milan|Italy|Europe/Rome
+Vienna|Austria|Europe/Vienna
+Prague|Czechia|Europe/Prague
+Budapest|Hungary|Europe/Budapest
+Warsaw|Poland|Europe/Warsaw
+Stockholm|Sweden|Europe/Stockholm
+Oslo|Norway|Europe/Oslo
+Copenhagen|Denmark|Europe/Copenhagen
+Helsinki|Finland|Europe/Helsinki
+Athens|Greece|Europe/Athens
+Bucharest|Romania|Europe/Bucharest
+Istanbul|Turkey|Europe/Istanbul
+Moscow|Russia|Europe/Moscow
+Cairo|Egypt|Africa/Cairo
+Casablanca|Morocco|Africa/Casablanca
+Lagos|Nigeria|Africa/Lagos
+Accra|Ghana|Africa/Accra
+Nairobi|Kenya|Africa/Nairobi
+Addis Ababa|Ethiopia|Africa/Addis_Ababa
+Cape Town|South Africa|Africa/Johannesburg
+Johannesburg|South Africa|Africa/Johannesburg
+Beirut|Lebanon|Asia/Beirut
+Amman|Jordan|Asia/Amman
+Jerusalem|Israel|Asia/Jerusalem
+Riyadh|Saudi Arabia|Asia/Riyadh
+Jeddah|Saudi Arabia|Asia/Riyadh
+Doha|Qatar|Asia/Qatar
+Kuwait City|Kuwait|Asia/Kuwait
+Manama|Bahrain|Asia/Bahrain
+Muscat|Oman|Asia/Muscat
+Baghdad|Iraq|Asia/Baghdad
+Tehran|Iran|Asia/Tehran
+Karachi|Pakistan|Asia/Karachi
+Mumbai|India|Asia/Kolkata
+Delhi|India|Asia/Kolkata
+Bengaluru|India|Asia/Kolkata
+Colombo|Sri Lanka|Asia/Colombo
+Kathmandu|Nepal|Asia/Kathmandu
+Dhaka|Bangladesh|Asia/Dhaka
+Bangkok|Thailand|Asia/Bangkok
+Hanoi|Vietnam|Asia/Ho_Chi_Minh
+Ho Chi Minh City|Vietnam|Asia/Ho_Chi_Minh
+Jakarta|Indonesia|Asia/Jakarta
+Bali|Indonesia|Asia/Makassar
+Kuala Lumpur|Malaysia|Asia/Kuala_Lumpur
+Singapore|Singapore|Asia/Singapore
+Manila|Philippines|Asia/Manila
+Hong Kong|Hong Kong|Asia/Hong_Kong
+Beijing|China|Asia/Shanghai
+Shanghai|China|Asia/Shanghai
+Taipei|Taiwan|Asia/Taipei
+Seoul|South Korea|Asia/Seoul
+Tokyo|Japan|Asia/Tokyo
+Osaka|Japan|Asia/Tokyo
+Perth|Australia|Australia/Perth
+Adelaide|Australia|Australia/Adelaide
+Brisbane|Australia|Australia/Brisbane
+Sydney|Australia|Australia/Sydney
+Melbourne|Australia|Australia/Melbourne
+Auckland|New Zealand|Pacific/Auckland
+Fiji|Fiji|Pacific/Fiji`.split('\n').map(l => { const [name, place, zone] = l.split('|'); return {name, place, zone}; });
+const nameOf = z => z.split('/').pop().replace(/_/g, ' ');
+// Asia/Dubai covers the whole UAE; show it as Abu Dhabi
+const fromZone = z => z === 'Asia/Dubai' ? CITIES[0] : CITIES.find(c => c.zone === z && c.name === nameOf(z)) || CITIES.find(c => c.zone === z) || {name: nameOf(z), place: z.split('/')[0], zone: z};
+// add every other zone the device knows, so smaller places can be found too
+const known = new Set(CITIES.map(c => c.name));
+try { for (const z of Intl.supportedValuesOf('timeZone')) if (z.includes('/') && !z.startsWith('Etc/') && !known.has(nameOf(z))) CITIES.push({name: nameOf(z), place: z.split('/')[0], zone: z}); } catch {}
+
+// ---------- 2. The conversion ----------
+const MIN = 60000, DAY = 864e5, cache = {};
+// What does the clock on the wall say in this zone at this instant?
+// The answer is stored as if it were UTC, so it is easy to add and subtract.
+const wall = (instant, zone) => {
+  cache[zone] ??= new Intl.DateTimeFormat('en-US', {timeZone: zone, hourCycle: 'h23', year: 'numeric', month: 'numeric', day: 'numeric', hour: 'numeric', minute: 'numeric'});
+  const p = {}; for (const x of cache[zone].formatToParts(instant)) p[x.type] = +x.value;
+  return Date.UTC(p.year, p.month - 1, p.day, p.hour, p.minute);
+};
+// The reverse: which instant is it when the wall clock there says this?
+// Daylight saving makes some times happen twice, and skips others.
+const toInstant = (w, zone) => {
+  const offs = [...new Set([w - DAY, w + DAY].map(t => wall(t, zone) - Math.floor(t / MIN) * MIN))];
+  const hits = offs.map(o => w - o).filter(t => wall(t, zone) === w).sort((a, b) => a - b);
+  if (hits.length) return {t: hits[0], odd: hits.length > 1 ? 'twice' : ''};
+  return {t: w - offs[0], odd: 'skipped'}; // moves forward by the skipped hour
+};
+const iso = w => new Date(w).toISOString().slice(0, 16); // safe: w is already wall time
+globalThis.convert = (local, from, to) => iso(wall(toInstant(Date.parse(local + 'Z'), from).t, to));
+
+// ---------- 3. What the app remembers ----------
+const KEY = 'tzc1', $ = id => document.getElementById(id);
+const deviceZone = Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC';
+let S = {home: null, rows: null, set: null}; // set: {i: card number, w: wall time}; null = live
+const valid = c => { try { return c && typeof c.name === 'string' && !!new Intl.DateTimeFormat('en', {timeZone: c.zone}); } catch { return false; } };
+const load = () => { try { const d = JSON.parse(localStorage.getItem(KEY)); if (d) { if (valid(d.home)) S.home = d.home; if (Array.isArray(d.rows)) S.rows = d.rows.filter(valid); } } catch {} };
+const save = () => { try { localStorage.setItem(KEY, JSON.stringify({home: S.home, rows: S.rows})); } catch {} };
+const cards = () => [S.home || fromZone(deviceZone), ...S.rows]; // card 0 is you
+
+// ---------- 4. Drawing ----------
+const esc = s => s.replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
+const icon = d => `<svg width="20" height="20" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${d}"/></svg>`;
+const tool = (act, i, label, d, off) => `<button class="icon ${act}" id="${act}${i}" data-act="${act}" aria-label="${esc(label)}" title="${esc(label)}"${off ? ' disabled' : ''}>${icon(d)}</button>`;
+const slideHTML = c => `<div class="slide" id="slide" role="slider" tabindex="0" aria-label="Slide the time in ${esc(c.name)}" aria-valuemin="0" aria-valuemax="1439">${[0, 12].map(r => `<div aria-hidden="true">${Array.from({length: 24}, (_, k) => `<span>${k % 2 ? '·' : r + k / 2}</span>`).join('')}</div>`).join('')}<b aria-hidden="true"></b></div>`;
+const cardHTML = (c, i) => `<div class="card" data-i="${i}"><i class="sky" aria-hidden="true"><b></b></i>
+${i ? tool('swap', i, `Swap ${c.name} to the top`, 'M6 16V4M3 7l3-3 3 3M14 4v12M11 13l3 3 3-3') : ''}
+<div><button class="city" id="city${i}" aria-label="${esc(c.name)}, change city"><span>${esc(c.name)}</span><svg width="14" height="14" viewBox="0 0 14 14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 5l4 4 4-4"/></svg></button><p class="sub"></p></div>
+<div class="when"><input class="time" type="time" id="time${i}" aria-label="Time in ${esc(c.name)}"><input class="date" type="date" id="date${i}" aria-label="Date in ${esc(c.name)}"></div>
+${i ? '' : slideHTML(c)}
+${i ? `<div class="tools">${tool('remove', i, `Remove ${c.name}`, 'M5 5l10 10M15 5L5 15')}${tool('grip', i, `Drag to move ${c.name}, or use the up and down arrow keys`, 'M4 6h12M4 10h12M4 14h12', S.rows.length < 2)}</div>` : ''}
+<p class="note"></p></div>`;
+const build = () => { const h = cards().map(cardHTML); $('home').innerHTML = h[0]; $('rows').innerHTML = h.slice(1).join(''); update(true); };
+
+const current = () => {
+  const cs = cards();
+  if (!S.set) return {t: Math.floor(Date.now() / MIN) * MIN, odd: ''};
+  return toInstant(S.set.w, cs[S.set.i].zone);
+};
+const gap = m => { const a = Math.abs(m), h = Math.floor(a / 60), r = a % 60; return m ? [h && h + ' hr', r && r + ' min'].filter(Boolean).join(' ') + (m > 0 ? ' ahead' : ' behind') : 'Same time'; };
+const dayWord = d => d === 0 ? 'Same day' : d === 1 ? 'Next day' : d === -1 ? 'Previous day' : d > 0 ? d + ' days later' : -d + ' days earlier';
+const weekday = (w, weekday = 'long') => new Date(w).toLocaleDateString('en-GB', {timeZone: 'UTC', weekday});
+// The sky at each hour: [hour, top colour, bottom colour, how visible the stars are].
+// In between, the colours blend. These hours are typical, not real sunrise times for each city.
+// Every colour is dark enough for white text to stay readable.
+const SKY = [
+  [0, [10, 14, 40], [28, 36, 80], 1], [5, [10, 14, 40], [28, 36, 80], 1],
+  [6.5, [58, 58, 122], [166, 84, 62], .15], [8, [30, 92, 152], [50, 114, 168], 0],
+  [16.5, [30, 92, 152], [50, 114, 168], 0], [18.5, [66, 46, 110], [168, 74, 66], .1],
+  [20, [30, 26, 74], [84, 52, 110], .6], [21.5, [10, 14, 40], [28, 36, 80], 1], [24, [10, 14, 40], [28, 36, 80], 1]];
+const paint = (sky, h) => {
+  const k = SKY.findIndex(x => x[0] > h), p = SKY[k - 1], q = SKY[k], f = (h - p[0]) / (q[0] - p[0]);
+  const mix = (x, y) => x + (y - x) * f, rgb = n => `rgb(${p[n].map((x, j) => Math.round(mix(x, q[n][j])))})`;
+  sky.style.setProperty('--a', rgb(1)); sky.style.setProperty('--b', rgb(2)); sky.style.setProperty('--stars', mix(p[3], q[3]));
+  // the sun crosses from left to right between 06:00 and 19:00, the moon through the rest
+  const sun = h >= 6 && h < 19, way = sun ? (h - 6) / 13 : ((h + 5) % 24) / 11, body = sky.firstElementChild;
+  body.className = sun ? 'sun' : 'moon';
+  body.style.left = 8 + 84 * way + '%'; body.style.top = 21 - 7 * Math.sin(Math.PI * way) + 'px';
+};
+const put = (el, v, force) => { if ((force || el !== document.activeElement) && el.value !== v) el.value = v; };
+
+const update = force => {
+  const cs = cards(), {t, odd} = current(), mine = wall(t, cs[0].zone);
+  for (const el of document.querySelectorAll('.card')) {
+    const i = +el.dataset.i, w = wall(t, cs[i].zone), [d, tm] = iso(w).split('T');
+    paint(el.querySelector('.sky'), tm.slice(0, 2) / 1 + tm.slice(3) / 60);
+    put(el.querySelector('.time'), tm, force); put(el.querySelector('.date'), d, force);
+    const days = Math.floor(w / DAY) - Math.floor(mine / DAY);
+    el.querySelector('.sub').textContent = i ? `${weekday(w, 'short')}, ${dayWord(days).toLowerCase()}\n${gap((w - mine) / MIN)}` : `${cs[0].zone === deviceZone ? 'Your time' : 'Converting from'}, ${weekday(w)}`;
+    el.querySelector('.sub').style.whiteSpace = 'pre-line';
+    el.querySelector('.note').textContent = S.set?.i === i && odd ? (odd === 'skipped' ? `Clocks go forward then, so this time doesn't exist here. Using ${tm}.` : 'Clocks go back then, so this time happens twice. Using the first one.') : '';
+  }
+  // put the slider's handle on the top city's time
+  const m = (mine % DAY) / MIN, half = (m % 720) / 30, slide = $('slide'), knob = slide.lastElementChild;
+  knob.style.left = `calc(8px + (100% - 16px) * ${Math.min(half + .5, 23.7) / 24})`; knob.style.top = m < 720 ? '25%' : '75%';
+  knob.textContent = m % 60 ? '·' : m / 60;
+  slide.setAttribute('aria-valuenow', m); slide.setAttribute('aria-valuetext', iso(mine).slice(11));
+  $('now').disabled = !S.set; $('edit').disabled = !S.rows.length;
+};
+
+// ---------- 5. What happens when you touch things ----------
+document.querySelector('main').addEventListener('input', e => {
+  const card = e.target.closest('.card'); if (!card) return;
+  const d = card.querySelector('.date').value, tm = card.querySelector('.time').value, w = Date.parse(`${d}T${tm}Z`);
+  if (!d || !tm || !(w > Date.UTC(1970, 0, 2) && w < Date.UTC(2100, 0, 1))) return; // half-typed
+  S.set = {i: +card.dataset.i, w}; hush(); update();
+});
+document.querySelector('main').addEventListener('focusout', () => setTimeout(update));
+// the slider changes the top city's time in half hours and keeps its date
+const topTime = () => S.set?.i === 0 ? S.set.w : wall(current().t, cards()[0].zone);
+const slideTo = m => {
+  const w = Math.floor(topTime() / DAY) * DAY + m * MIN; if (S.set?.i === 0 && S.set.w === w) return;
+  S.set = {i: 0, w}; hush(); update(true);
+};
+$('home').addEventListener('pointerdown', e => {
+  const el = e.target.closest('.slide'); if (!el || e.button || !e.isPrimary) return;
+  let row = null; el.setPointerCapture(e.pointerId);
+  const go = ev => {
+    if (ev.pointerId !== e.pointerId) return;
+    const r = el.getBoundingClientRect(), y = (ev.clientY - r.top) / r.height;
+    // a sideways slide drifts a little: only change row once the finger is clearly in the other one
+    if (row === null) row = y < .5 ? 0 : 1; else if (y < .3) row = 0; else if (y > .7) row = 1;
+    slideTo(row * 720 + 30 * Math.max(0, Math.min(23, Math.floor((ev.clientX - r.left - 8) / (r.width - 16) * 24))));
+  };
+  const stop = ev => { if (ev.pointerId !== e.pointerId) return; el.removeEventListener('pointermove', go); for (const n of ['pointerup', 'pointercancel', 'lostpointercapture']) el.removeEventListener(n, stop); };
+  el.addEventListener('pointermove', go); for (const n of ['pointerup', 'pointercancel', 'lostpointercapture']) el.addEventListener(n, stop);
+  go(e);
+});
+$('home').addEventListener('keydown', e => {
+  if (e.target.id !== 'slide') return;
+  const m = (topTime() % DAY) / MIN, up = Math.floor(m / 30) * 30 + 30, down = Math.ceil(m / 30) * 30 - 30;
+  const to = {ArrowRight: up, ArrowUp: up, ArrowLeft: down, ArrowDown: down, Home: 0, End: 1410}[e.key]; if (to === undefined) return;
+  e.preventDefault(); slideTo(Math.max(0, Math.min(1410, to)));
+});
+$('now').onclick = () => { S.set = null; hush(); update(true); };
+setInterval(() => { if (!S.set) update(); }, 5000);
+document.addEventListener('visibilitychange', () => { if (!document.hidden && !S.set) update(); });
+
+$('copy').onclick = async () => {
+  hush();
+  const cs = cards(), {t} = current();
+  const text = cs.map(c => { const w = wall(t, c.zone); return `${c.name}: ${iso(w).slice(11)}, ${new Date(w).toLocaleDateString('en-GB', {timeZone: 'UTC', weekday: 'short', day: 'numeric', month: 'short', year: 'numeric'})}`; }).join('\n');
+  try { await navigator.clipboard.writeText(text); $('msg').textContent = 'Copied. Paste it into a message.'; }
+  catch { $('msg').textContent = text; } // copying blocked: show it to select by hand
+};
+
+let editing = 0; // which card the city list is for; -1 = a new one
+const plain = s => s.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+const fill = () => {
+  const q = plain($('find').value.trim()), {t} = current();
+  let hits = CITIES.filter(c => plain(`${c.name} ${c.place} ${c.zone}`).includes(q));
+  const rank = c => plain(c.name) === q ? 4 : plain(c.place) === q ? 3 : plain(c.name).startsWith(q) ? 2 : plain(c.place).startsWith(q) ? 1 : 0;
+  if (q) hits.sort((a, b) => rank(b) - rank(a));
+  hits = hits.slice(0, 80);
+  $('list').innerHTML = (editing === 0 && !q ? `<button data-dev="1"><span>Use this device's time zone</span><small>${esc(fromZone(deviceZone).name)}</small></button>` : '') +
+    (hits.map(c => `<button data-n="${CITIES.indexOf(c)}"><span>${esc(c.name)}<br><small>${esc(c.place)}</small></span><small>${iso(wall(t, c.zone)).slice(11)}</small></button>`).join('') || '<p>No match. Try the nearest big city.</p>');
+  $('list').scrollTop = 0;
+};
+const open = i => { editing = i; $('find').value = ''; $('ptitle').textContent = i < 0 ? 'Add a city' : i ? 'Change city' : 'Your city'; $('drop').hidden = i < 1; fill(); $('pick').showModal(); };
+const keepInstant = fn => { // a change to one card must not move the time set on another
+  hush(); const {t} = current(), i = S.set?.i; fn(i);
+  if (S.set && S.set.i !== i) S.set = {i: 0, w: wall(t, cards()[0].zone)};
+  save(); $('pick').close(); build();
+};
+$('find').addEventListener('input', fill);
+$('add').onclick = () => open(-1);
+$('close').onclick = () => $('pick').close();
+$('pick').addEventListener('click', e => { if (e.target === $('pick')) $('pick').close(); });
+document.querySelector('main').addEventListener('click', e => { const b = e.target.closest('.city'); if (b) open(+b.closest('.card').dataset.i); });
+$('list').addEventListener('click', e => {
+  const b = e.target.closest('button'); if (!b) return;
+  const c = b.dataset.dev ? null : CITIES[+b.dataset.n];
+  keepInstant(() => { if (editing === 0) S.home = c; else if (editing < 0) S.rows.push(c); else S.rows[editing - 1] = c; });
+});
+// swap two cards; the time you set stays with its city
+const swap = (a, b) => {
+  const cs = cards(); [cs[a], cs[b]] = [cs[b], cs[a]];
+  // your own city back on top: follow the device again when you travel
+  S.home = cs[0].name === fromZone(deviceZone).name ? null : cs[0]; S.rows = cs.slice(1);
+  if (S.set) S.set = {i: S.set.i === a ? b : S.set.i === b ? a : S.set.i, w: S.set.w};
+  hush(); save(); build();
+};
+// move a city within the list; the time you set stays with its city
+const move = (a, b) => {
+  const [c] = S.rows.splice(a - 1, 1); S.rows.splice(b - 1, 0, c);
+  if (S.set) { const i = S.set.i; S.set = {i: i === a ? b : i > a && i <= b ? i - 1 : i < a && i >= b ? i + 1 : i, w: S.set.w}; }
+  hush(); save(); build();
+};
+let before = null; // the list as it was, for Undo
+const hush = () => { before = null; $('undo').hidden = true; $('msg').textContent = ''; };
+const remove = k => {
+  const old = JSON.stringify(S), name = S.rows[k - 1].name;
+  keepInstant(i => {
+    S.rows.splice(k - 1, 1);
+    if (i === k) S.set.i = -1; else if (i > k) S.set = {i: i - 1, w: S.set.w};
+  });
+  if (!S.rows.length) editMode(false);
+  before = old; $('msg').textContent = `${name} removed.`; $('undo').hidden = false;
+};
+const editMode = on => { document.body.classList.toggle('editing', on); $('edit').textContent = on ? 'Done' : 'Edit'; $('edit').setAttribute('aria-pressed', on); };
+$('edit').onclick = () => { hush(); editMode(!document.body.classList.contains('editing')); };
+$('undo').onclick = () => { S = JSON.parse(before); hush(); save(); build(); };
+$('rows').addEventListener('click', e => {
+  const b = e.target.closest('.icon'); if (!b) return;
+  const i = +b.closest('.card').dataset.i, act = b.dataset.act;
+  if (act === 'swap') swap(0, i); else if (act === 'remove') remove(i); else return;
+  const to = $(act + i); // keep keyboard focus nearby
+  if (to && !to.disabled) to.focus({preventScroll: true});
+});
+$('drop').onclick = () => remove(editing);
+// drag the handle: the card follows your finger and the others slide out of its way
+$('rows').addEventListener('pointerdown', e => {
+  const grip = e.target.closest('.grip'); if (!grip || grip.disabled || e.button || !e.isPrimary) return;
+  const list = [...$('rows').children], card = grip.closest('.card'), from = +card.dataset.i, startY = e.clientY, startScroll = scrollY;
+  const box = list.map(el => ({top: el.offsetTop, h: el.offsetHeight})), me = box[from - 1], last = box[box.length - 1];
+  const step = me.h + parseFloat(getComputedStyle(card).marginBottom);
+  let y = startY, to = from, frame;
+  grip.setPointerCapture(e.pointerId);
+  card.style.cssText = 'position:relative;z-index:1;box-shadow:0 8px 24px #0006';
+  const draw = () => {
+    if (y < 70) scrollBy(0, -8); else if (y > innerHeight - 70) scrollBy(0, 8); // near an edge: scroll
+    const dy = Math.max(box[0].top - me.top, Math.min(last.top + last.h - me.top - me.h, y - startY + scrollY - startScroll));
+    to = from;
+    list.forEach((el, k) => {
+      const i = k + 1, mid = box[k].top + box[k].h / 2; if (i === from) return;
+      const shift = i > from && me.top + me.h + dy > mid ? -1 : i < from && me.top + dy < mid ? 1 : 0;
+      to -= shift; el.style.transition = 'transform .15s'; el.style.transform = shift ? `translateY(${shift * step}px)` : '';
+    });
+    card.style.transform = `translateY(${dy}px)`;
+    frame = requestAnimationFrame(draw);
+  };
+  const follow = ev => { if (ev.pointerId === e.pointerId) y = ev.clientY; };
+  const end = ev => {
+    if (ev.pointerId !== e.pointerId) return;
+    cancelAnimationFrame(frame);
+    if (ev.type === 'pointerup') { y = ev.clientY; draw(); cancelAnimationFrame(frame); }
+    grip.removeEventListener('pointermove', follow);
+    for (const n of ['pointerup', 'pointercancel', 'lostpointercapture']) grip.removeEventListener(n, end);
+    if (ev.type === 'pointerup' && to !== from) return move(from, to);
+    for (const el of list) el.style.cssText = ''; // dropped where it started, or interrupted
+  };
+  grip.addEventListener('pointermove', follow);
+  for (const n of ['pointerup', 'pointercancel', 'lostpointercapture']) grip.addEventListener(n, end);
+  draw();
+});
+$('rows').addEventListener('keydown', e => {
+  const grip = e.target.closest('.grip'), d = {ArrowUp: -1, ArrowDown: 1}[e.key]; if (!grip || !d) return;
+  e.preventDefault();
+  const a = +grip.closest('.card').dataset.i, b = a + d; if (b < 1 || b > S.rows.length) return;
+  move(a, b); $('grip' + b).focus(); $('msg').textContent = `${S.rows[b - 1].name} is now number ${b} of ${S.rows.length}.`;
+});
+
+// ---------- 6. Start ----------
+const start = d => {
+  load(); if (d && Array.isArray(d.rows)) S = d;
+  S.rows ??= ['Abu Dhabi', 'Amsterdam', 'New York', 'Tokyo'].map(n => CITIES.find(c => c.name === n)).filter(c => c.zone !== deviceZone);
+  build();
+};
+const hot = window.claude?.hot;
+hot?.snapshot?.(() => S);
+hot?.ready ? hot.ready(start) : start(hot?.data);
+}
+</script>
+</body>
+</html>
